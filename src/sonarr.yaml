@@ -1,0 +1,97 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: sonarr
+  namespace: default
+  labels:
+    app: sonarr
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: sonarr
+  template:
+    metadata:
+      labels:
+        app: sonarr
+    spec:
+      nodeSelector:
+        kubernetes.io/hostname: bedroom
+      containers:
+        - name: sonarr
+          image: lscr.io/linuxserver/sonarr:latest
+          env:
+            - name: PUID
+              value: "1000"
+            - name: PGID
+              value: "1000"
+            - name: TZ
+              value: "America/Indiana/Indianapolis"
+          ports:
+            - containerPort: 8989
+              name: http
+          volumeMounts:
+            # Mount persistent Sonarr config/database
+            - name: config-folder
+              mountPath: /config
+            # Mount the TV library inside the host media share
+            - name: tv-folder
+              mountPath: /tv
+            # Optional: mount download client output for imports
+            - name: downloads-folder
+              mountPath: /downloads
+      volumes:
+        # Host path for persistent configuration
+        - name: config-folder
+          hostPath:
+            path: /home/samuel/sonarr/config
+            type: DirectoryOrCreate
+        # Host path for TV library (adjust subfolder if your share differs)
+        - name: tv-folder
+          hostPath:
+            path: /Network_Share/Media/Shows
+            type: Directory
+        # Host path for completed downloads (adjust to match your client)
+        - name: downloads-folder
+          hostPath:
+            path: /Network_Share/downloads
+            type: DirectoryOrCreate
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: sonarr-service
+  namespace: default
+spec:
+  type: ClusterIP
+  selector:
+    app: sonarr
+  ports:
+    - port: 8989
+      targetPort: 8989
+      name: http
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: sonarr-ingress
+  namespace: default
+  annotations:
+    nginx.ingress.kubernetes.io/ssl-redirect: "true"
+spec:
+  ingressClassName: nginx
+  tls:
+    - hosts:
+        - samuelwgross.com
+      secretName: general-tls
+  rules:
+    - host: sonarr.samuelwgross.com
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: sonarr-service
+                port:
+                  number: 8989
