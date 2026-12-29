@@ -96,6 +96,154 @@ spec:
         - name: downloads-folder
           hostPath:
             path: /Network_Share/downloads
+            type: Directory
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: qbittorrent-service
+  namespace: default
+spec:
+  type: ClusterIP
+  selector:
+    app: qbittorrent
+  ports:
+    - port: 8080
+      targetPort: 8080
+      name: http
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: qbittorrent-ingress
+  namespace: default
+  annotations:
+    nginx.ingress.kubernetes.io/ssl-redirect: "true"
+spec:
+  ingressClassName: nginx
+  tls:
+    - hosts:
+        - samuelwgross.com
+      secretName: general-tls
+  rules:
+    - host: qbittorrent.samuelwgross.com
+      http:
+        paths:
+          - path: /
+            pathType: PrefixapiVersion: v1
+kind: Secret
+metadata:
+  name: protonvpn-secret
+  namespace: default
+type: Opaque
+stringData:
+  # Use your ProtonVPN WireGuard private key (recommended)
+  WIREGUARD_PRIVATE_KEY: "REPLACE_WITH_YOUR_PROTONVPN_WIREGUARD_PRIVATE_KEY"
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: qbittorrent
+  namespace: default
+  labels:
+    app: qbittorrentapiVersion: v1
+kind: Secret
+metadata:
+  name: protonvpn-secret
+  namespace: default
+type: Opaque
+stringData:
+  # Use your ProtonVPN WireGuard private key (recommended)
+  WIREGUARD_PRIVATE_KEY: "REPLACE_WITH_YOUR_PROTONVPN_WIREGUARD_PRIVATE_KEY"
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: qbittorrent
+  namespace: default
+  labels:
+    app: qbittorrent
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: qbittorrent
+  template:
+    metadata:
+      labels:
+        app: qbittorrent
+    spec:
+      nodeSelector:
+        kubernetes.io/hostname: bedroom
+      containers:
+        - name: gluetun
+          image: qmcgaw/gluetun:latest
+          securityContext:
+            capabilities:
+              add:
+                - NET_ADMIN
+          env:
+            - name: VPN_SERVICE_PROVIDER
+              value: "protonvpn"
+            - name: VPN_TYPE
+              value: "wireguard"
+            - name: WIREGUARD_PRIVATE_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: protonvpn-secret
+                  key: WIREGUARD_PRIVATE_KEY
+            - name: SERVER_COUNTRIES
+              value: "United States"
+            - name: PORT_FORWARD_ONLY
+              value: "on"
+            - name: VPN_PORT_FORWARDING
+              value: "on"
+            - name: TZ
+              value: "America/Indiana/Indianapolis"
+          ports:
+            # WebUI port is exposed on gluetun because both containers share the pod network
+            - containerPort: 8080
+              name: http
+          volumeMounts:
+            - name: gluetun-folder
+              mountPath: /gluetun
+            - name: dev-net-tun
+              mountPath: /dev/net/tun
+
+        - name: qbittorrent
+          image: lscr.io/linuxserver/qbittorrent:latest
+          env:
+            - name: PUID
+              value: "1000"
+            - name: PGID
+              value: "1000"
+            - name: TZ
+              value: "America/Indiana/Indianapolis"
+            - name: WEBUI_PORT
+              value: "8080"
+          volumeMounts:
+            # Mount persistent qBittorrent config
+            - name: config-folder
+              mountPath: /config
+            # Exact same hostPath and mountPath as Sonarr
+            - name: downloads-folder
+              mountPath: /downloads
+      volumes:
+        - name: gluetun-folder
+          hostPath:
+            path: /home/samuel/gluetun
+            type: DirectoryOrCreate
+        - name: dev-net-tun
+          hostPath:
+            path: /dev/net/tun
+            type: CharDevice
+        - name: config-folder
+          hostPath:
+            path: /home/samuel/qbittorrent/config
+            type: DirectoryOrCreate
+        - name: downloads-folder
+          hostPath:
+            path: /Network_Share/downloads
             type: DirectoryOrCreate
 ---
 apiVersion: v1
@@ -131,6 +279,134 @@ spec:
         paths:
           - path: /
             pathType: Prefix
+            backend:
+              service:
+                name: qbittorrent-service
+                port:
+                  number: 8080
+
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: qbittorrent
+  template:
+    metadata:
+      labels:
+        app: qbittorrent
+    spec:
+      nodeSelector:
+        kubernetes.io/hostname: bedroom
+      containers:
+        - name: gluetun
+          image: qmcgaw/gluetun:latest
+          securityContext:
+            capabilities:
+              add:
+                - NET_ADMIN
+          env:
+            - name: VPN_SERVICE_PROVIDER
+              value: "protonvpn"
+            - name: VPN_TYPE
+              value: "wireguard"
+            - name: WIREGUARD_PRIVATE_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: protonvpn-secret
+                  key: WIREGUARD_PRIVATE_KEY
+            - name: SERVER_COUNTRIES
+              value: "United States"
+            - name: PORT_FORWARD_ONLY
+              value: "on"
+            - name: VPN_PORT_FORWARDING
+              value: "on"
+            - name: TZ
+              value: "America/Indiana/Indianapolis"
+          ports:
+            # WebUI port is exposed on gluetun because both containers share the pod network
+            - containerPort: 8080
+              name: http
+          volumeMounts:
+            - name: gluetun-folder
+              mountPath: /gluetun
+            - name: dev-net-tun
+              mountPath: /dev/net/tun
+
+        - name: qbittorrent
+          image: lscr.io/linuxserver/qbittorrent:latest
+          env:
+            - name: PUID
+              value: "1000"
+            - name: PGID
+              value: "1000"
+            - name: TZ
+              value: "America/Indiana/Indianapolis"
+            - name: WEBUI_PORT
+              value: "8080"
+          volumeMounts:
+            # Mount persistent qBittorrent config
+            - name: config-folder
+              mountPath: /config
+            # Exact same hostPath and mountPath as Sonarr
+            - name: downloads-folder
+              mountPath: /downloads
+      volumes:
+        - name: gluetun-folder
+          hostPath:
+            path: /home/samuel/gluetun
+            type: DirectoryOrCreate
+        - name: dev-net-tun
+          hostPath:
+            path: /dev/net/tun
+            type: CharDevice
+        - name: config-folder
+          hostPath:
+            path: /home/samuel/qbittorrent/config
+            type: DirectoryOrCreate
+        - name: downloads-folder
+          hostPath:
+            path: /Network_Share/downloads
+            type: DirectoryOrCreate
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: qbittorrent-service
+  namespace: default
+spec:
+  type: ClusterIP
+  selector:
+    app: qbittorrent
+  ports:
+    - port: 8080
+      targetPort: 8080
+      name: http
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: qbittorrent-ingress
+  namespace: default
+  annotations:
+    nginx.ingress.kubernetes.io/ssl-redirect: "true"
+spec:
+  ingressClassName: nginx
+  tls:
+    - hosts:
+        - samuelwgross.com
+      secretName: general-tls
+  rules:
+    - host: qbittorrent.samuelwgross.com
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: qbittorrent-service
+                port:
+                  number: 8080
+
             backend:
               service:
                 name: qbittorrent-service
