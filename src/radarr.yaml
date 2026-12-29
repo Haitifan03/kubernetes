@@ -49,8 +49,8 @@ spec:
         # Host path for Movies library (adjust subfolder if your share differs)
         - name: movies-folder
           hostPath:
-            path: /Network_Share/Media/Movies
-            type: DirectoryOrCreate
+            path: /Network_Share/Media/Movies/Movies
+            type: Directory
         # Host path for completed downloads (matches Sonarr and qBittorrent)
         - name: downloads-folder
           hostPath:
