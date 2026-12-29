@@ -18,40 +18,6 @@ spec:
       nodeSelector:
         kubernetes.io/hostname: bedroom
       containers:
-        - name: gluetun
-          image: qmcgaw/gluetun:latest
-          securityContext:
-            capabilities:
-              add:
-                - NET_ADMIN
-          env:
-            - name: VPN_SERVICE_PROVIDER
-              value: "protonvpn"
-            - name: VPN_TYPE
-              value: "wireguard"
-            - name: WIREGUARD_PRIVATE_KEY
-              valueFrom:
-                secretKeyRef:
-                  name: protonvpn-secret
-                  key: WIREGUARD_PRIVATE_KEY
-            - name: SERVER_COUNTRIES
-              value: "United States"
-            - name: FIREWALL_INPUT_PORTS
-              value: "9696"
-            - name: FIREWALL_OUTBOUND_SUBNETS
-              value: "10.0.0.0/8,172.16.0.0/12,192.168.0.0/16"
-            - name: TZ
-              value: "America/Indiana/Indianapolis"
-          ports:
-            # Prowlarr WebUI port exposed on gluetun since containers share the pod network
-            - containerPort: 9696
-              name: http
-          volumeMounts:
-            - name: gluetun-folder
-              mountPath: /gluetun
-            - name: dev-net-tun
-              mountPath: /dev/net/tun
-
         - name: prowlarr
           image: lscr.io/linuxserver/prowlarr:latest
           env:
@@ -65,14 +31,6 @@ spec:
             - name: config-folder
               mountPath: /config
       volumes:
-        - name: gluetun-folder
-          hostPath:
-            path: /home/samuel/gluetun-prowlarr
-            type: DirectoryOrCreate
-        - name: dev-net-tun
-          hostPath:
-            path: /dev/net/tun
-            type: CharDevice
         - name: config-folder
           hostPath:
             path: /home/samuel/prowlarr/config
