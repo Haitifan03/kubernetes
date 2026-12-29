@@ -1,0 +1,97 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: radarr
+  namespace: default
+  labels:
+    app: radarr
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: radarr
+  template:
+    metadata:
+      labels:
+        app: radarr
+    spec:
+      nodeSelector:
+        kubernetes.io/hostname: bedroom
+      containers:
+        - name: radarr
+          image: lscr.io/linuxserver/radarr:latest
+          env:
+            - name: PUID
+              value: "1000"
+            - name: PGID
+              value: "1000"
+            - name: TZ
+              value: "America/Indiana/Indianapolis"
+          ports:
+            - containerPort: 7878
+              name: http
+          volumeMounts:
+            # Mount persistent Radarr config/database
+            - name: config-folder
+              mountPath: /config
+            # Mount the Movies library inside the host media share
+            - name: movies-folder
+              mountPath: /movies
+            # Mount download client output for imports
+            - name: downloads-folder
+              mountPath: /downloads
+      volumes:
+        # Host path for persistent configuration
+        - name: config-folder
+          hostPath:
+            path: /home/samuel/radarr/config
+            type: DirectoryOrCreate
+        # Host path for Movies library (adjust subfolder if your share differs)
+        - name: movies-folder
+          hostPath:
+            path: /Network_Share/Media/Movies
+            type: DirectoryOrCreate
+        # Host path for completed downloads (matches Sonarr and qBittorrent)
+        - name: downloads-folder
+          hostPath:
+            path: /Network_Share/downloads
+            type: DirectoryOrCreate
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: radarr-service
+  namespace: default
+spec:
+  type: ClusterIP
+  selector:
+    app: radarr
+  ports:
+    - port: 7878
+      targetPort: 7878
+      name: http
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: radarr-ingress
+  namespace: default
+  annotations:
+    nginx.ingress.kubernetes.io/ssl-redirect: "true"
+spec:
+  ingressClassName: nginx
+  tls:
+    - hosts:
+        - samuelwgross.com
+      secretName: general-tls
+  rules:
+    - host: radarr.samuelwgross.com
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: radarr-service
+                port:
+                  number: 7878
