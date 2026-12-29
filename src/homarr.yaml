@@ -1,0 +1,145 @@
+apiVersion: v1
+kind: Secret
+metadata:
+  name: homarr-secret
+  namespace: default
+type: Opaque
+stringData:
+  # Generate a 64-character hex string on bedroom via: openssl rand -hex 32
+  SECRET_ENCRYPTION_KEY: "REPLACE_WITH_64_CHAR_HEX_FROM_OPENSSL_RAND_HEX_32"
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: homarr-sa
+  namespace: default
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: homarr-cluster-reader
+rules:
+  - apiGroups: [""]
+    resources:
+      - nodes
+      - namespaces
+      - pods
+      - services
+      - persistentvolumes
+      - persistentvolumeclaims
+      - configmaps
+      - secrets
+    verbs: ["get", "list", "watch"]
+  - apiGroups: ["apps"]
+    resources:
+      - deployments
+      - daemonsets
+      - statefulsets
+      - replicasets
+    verbs: ["get", "list", "watch"]
+  - apiGroups: ["networking.k8s.io"]
+    resources:
+      - ingresses
+    verbs: ["get", "list", "watch"]
+  - apiGroups: ["metrics.k8s.io"]
+    resources:
+      - nodes
+      - pods
+    verbs: ["get", "list"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: homarr-cluster-reader-binding
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: homarr-cluster-reader
+subjects:
+  - kind: ServiceAccount
+    name: homarr-sa
+    namespace: default
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: homarr
+  namespace: default
+  labels:
+    app: homarr
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: homarr
+  template:
+    metadata:
+      labels:
+        app: homarr
+    spec:
+      serviceAccountName: homarr-sa
+      nodeSelector:
+        kubernetes.io/hostname: bedroom
+      containers:
+        - name: homarr
+          image: ghcr.io/homarr-labs/homarr:latest
+          env:
+            - name: TZ
+              value: "America/Indiana/Indianapolis"
+            - name: SECRET_ENCRYPTION_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: homarr-secret
+                  key: SECRET_ENCRYPTION_KEY
+          ports:
+            - containerPort: 7575
+              name: http
+          volumeMounts:
+            # Mount persistent Homarr SQLite database, icons, and config
+            - name: appdata-folder
+              mountPath: /appdata
+      volumes:
+        # Host path for persistent Homarr data
+        - name: appdata-folder
+          hostPath:
+            path: /home/samuel/homarr/appdata
+            type: DirectoryOrCreate
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: homarr-service
+  namespace: default
+spec:
+  type: ClusterIP
+  selector:
+    app: homarr
+  ports:
+    - port: 7575
+      targetPort: 7575
+      name: http
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: homarr-ingress
+  namespace: default
+  annotations:
+    nginx.ingress.kubernetes.io/ssl-redirect: "true"
+spec:
+  ingressClassName: nginx
+  tls:
+    - hosts:
+        - samuelwgross.com
+      secretName: general-tls
+  rules:
+    - host: homarr.samuelwgross.com
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: homarr-service
+                port:
+                  number: 7575
