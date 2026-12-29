@@ -27,14 +27,43 @@ spec:
               value: "1000"
             - name: TZ
               value: "America/Indiana/Indianapolis"
+          ports:
+            - containerPort: 9696
+              name: http
           volumeMounts:
             - name: config-folder
               mountPath: /config
+
+        - name: byparr
+          image: ghcr.io/thephaseless/byparr:latest
+          env:
+            - name: PORT
+              value: "8191"
+            - name: BROWSER_TIMEZONE
+              value: "America/Indiana/Indianapolis"
+            - name: BROWSER_LOCALE
+              value: "en-US"
+          ports:
+            - containerPort: 8191
+              name: byparr
+          volumeMounts:
+            - name: dshm
+              mountPath: /dev/shm
+            - name: byparr-tmp
+              mountPath: /tmp
       volumes:
         - name: config-folder
           hostPath:
             path: /home/samuel/prowlarr/config
             type: DirectoryOrCreate
+        - name: dshm
+          emptyDir:
+            medium: Memory
+            sizeLimit: 1Gi
+        - name: byparr-tmp
+          emptyDir:
+            medium: Memory
+            sizeLimit: 1Gi
 ---
 apiVersion: v1
 kind: Service
